@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>取り崩しシミュレーター</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", sans-serif;
+    background: #F7F7F8;
+    color: #1A1A1A;
+    min-height: 100vh;
+    padding: 2rem 1rem;
+  }
+  .container { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 600; margin-bottom: 0.25rem; }
+  .subtitle { font-size: 13px; color: #888; margin-bottom: 2rem; }
+
+  .card {
+    background: #fff;
+    border-radius: 14px;
+    padding: 1.5rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.07);
+  }
+  .section-label {
+    font-size: 11px; font-weight: 600; color: #D85A30;
+    text-transform: uppercase; letter-spacing: 0.08em;
+    margin-bottom: 1rem;
+  }
+  .inputs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 14px;
+  }
+  .input-block { display: flex; flex-direction: column; gap: 6px; }
+  .input-block label { font-size: 12px; color: #666; font-weight: 500; }
+  .input-block input {
+    width: 100%; padding: 9px 12px; font-size: 15px;
+    border: 1.5px solid #E8E8E8; border-radius: 8px;
+    background: #FAFAFA; color: #1A1A1A;
+    font-family: inherit; transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .input-block input:focus {
+    outline: none; border-color: #D85A30;
+    box-shadow: 0 0 0 3px rgba(216,90,48,0.15);
+    background: #fff;
+  }
+
+  /* Banner */
+  .banner {
+    display: none; align-items: center; gap: 10px;
+    background: #FEF0EB; color: #7A2A10;
+    border-radius: 10px; padding: 11px 14px;
+    font-size: 13px; margin-bottom: 1.25rem;
+    border: 1px solid #FAD5C5;
+  }
+  .banner.show { display: flex; }
+
+  /* Metrics */
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px;
+  }
+  .metric {
+    background: #F7F7F8; border-radius: 10px;
+    padding: 1rem 1.1rem;
+  }
+  .metric.warn { background: #FEF0EB; }
+  .metric.warn .metric-value { color: #7A2A10; }
+  .metric-label { font-size: 11px; color: #888; margin-bottom: 5px; }
+  .metric-value { font-size: 20px; font-weight: 600; color: #1A1A1A; line-height: 1.2; }
+  .metric-sub { font-size: 11px; color: #AAA; margin-top: 3px; }
+
+  /* Tabs */
+  .tabs {
+    display: flex; gap: 0;
+    border: 1.5px solid #E8E8E8; border-radius: 8px;
+    overflow: hidden; width: fit-content; margin-bottom: 1rem;
+  }
+  .tab {
+    padding: 7px 18px; font-size: 13px; cursor: pointer;
+    background: transparent; border: none; color: #888;
+    font-family: inherit; font-weight: 500; transition: background 0.15s, color 0.15s;
+  }
+  .tab.active { background: #FEF0EB; color: #7A2A10; }
+  .tab:not(:last-child) { border-right: 1.5px solid #E8E8E8; }
+
+  /* Chart */
+  .chart-wrap { position: relative; width: 100%; height: 300px; }
+
+  /* Legend */
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 16px;
+    margin-bottom: 12px; font-size: 12px; color: #666;
+  }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .legend-sq { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+
+  /* Table */
+  .table-wrap { overflow-x: auto; max-height: 380px; overflow-y: auto; border-radius: 8px; border: 1px solid #F0F0F0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    position: sticky; top: 0; background: #F7F7F8;
+    text-align: right; padding: 9px 12px;
+    color: #888; font-weight: 600; font-size: 11px;
+    border-bottom: 1px solid #EBEBEB; white-space: nowrap;
+  }
+  thead th:first-child { text-align: left; }
+  tbody tr:hover { background: #FAFAFA; }
+  tbody td {
+    padding: 8px 12px; text-align: right;
+    border-bottom: 1px solid #F2F2F2; color: #1A1A1A; white-space: nowrap;
+  }
+  tbody td:first-child { text-align: left; color: #666; font-size: 12px; }
+  tbody tr.depleted-row td { color: #D85A30; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>取り崩しシミュレーター</h1>
+  <p class="subtitle">資産を毎月取り崩しながら、残高がどう変化するかをシミュレーションします</p>
+
+  <!-- Inputs -->
+  <div class="card">
+    <div class="section-label">取り崩し条件</div>
+    <div class="inputs-grid">
+      <div class="input-block"><label>元金（円）</label><input type="text" id="principal" value="20,000,000" inputmode="numeric"></div>
+      <div class="input-block"><label>毎月の取り崩し額（円）</label><input type="text" id="monthly" value="100,000" inputmode="numeric"></div>
+      <div class="input-block"><label>年利（%）</label><input type="text" id="rate" value="3" inputmode="decimal"></div>
+      <div class="input-block"><label>シミュレーション年数</label><input type="text" id="years" value="30" inputmode="numeric"></div>
+    </div>
+  </div>
+
+  <!-- Banner -->
+  <div class="banner" id="depletedBanner"></div>
+
+  <!-- Metrics -->
+  <div class="metrics" id="metrics" style="margin-bottom:1.25rem;"></div>
+
+  <!-- Chart / Table -->
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active" onclick="showTab('chart')">グラフ</button>
+      <button class="tab" onclick="showTab('table')">推移表</button>
+    </div>
+    <div id="chart-panel">
+      <div class="legend"><span><span class="legend-sq" style="background:#D85A30"></span>資産残高</span></div>
+      <div class="chart-wrap"><canvas id="myChart"></canvas></div>
+    </div>
+    <div id="table-panel" style="display:none;">
+      <div class="table-wrap"><table id="table"><thead></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let chart = null;
+function fmt(n) { return Math.round(n).toLocaleString('ja-JP'); }
+function parseVal(id) { return parseFloat(document.getElementById(id).value.replace(/,/g,'')) || 0; }
+
+function setupCommaInput(id, isDecimal) {
+  const el = document.getElementById(id);
+  el.addEventListener('focus', () => { el.value = el.value.replace(/,/g,''); });
+  el.addEventListener('blur', () => {
+    const num = parseFloat(el.value.replace(/,/g,''));
+    if (!isNaN(num)) el.value = isDecimal ? el.value : Math.round(num).toLocaleString('ja-JP');
+    render();
+  });
+  el.addEventListener('input', render);
+}
+['principal','monthly','years'].forEach(id => setupCommaInput(id, false));
+setupCommaInput('rate', true);
+
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active',(i===0)===(name==='chart')));
+  document.getElementById('chart-panel').style.display = name==='chart' ? 'block' : 'none';
+  document.getElementById('table-panel').style.display = name==='table' ? 'block' : 'none';
+}
+
+function calc() {
+  const principal = parseVal('principal');
+  const monthly   = parseVal('monthly');
+  const annualRate = parseVal('rate');
+  const years     = Math.round(parseVal('years')) || 1;
+  const r = annualRate / 100 / 12;
+  const totalMonths = years * 12;
+
+  const rows = [];
+  let balance = principal, totalWithdrawn = 0, depletedMonth = null;
+  rows.push({ month:0, balance, withdrawn:0 });
+
+  for (let m = 1; m <= totalMonths; m++) {
+    if (balance <= 0) { rows.push({ month:m, balance:0, withdrawn:totalWithdrawn }); continue; }
+    const interest = balance * r;
+    balance = balance + interest - monthly;
+    let actualWithdraw = monthly;
+    if (balance < 0) {
+      actualWithdraw += balance; balance = 0;
+      if (depletedMonth === null) depletedMonth = m;
+    }
+    totalWithdrawn += actualWithdraw;
+    rows.push({ month:m, balance, withdrawn:totalWithdrawn });
+  }
+  return { rows, depletedMonth, principal, monthly, annualRate, years };
+}
+
+function render() {
+  const { rows, depletedMonth, principal, monthly, annualRate, years } = calc();
+  const finalBalance   = rows[rows.length-1].balance;
+  const totalWithdrawn = rows[rows.length-1].withdrawn;
+
+  const banner = document.getElementById('depletedBanner');
+  if (depletedMonth !== null) {
+    const dy = Math.floor(depletedMonth/12), dm = depletedMonth%12;
+    banner.classList.add('show');
+    banner.innerHTML = `⚠️ このペースだと約${dy}年${dm>0?dm+'ヶ月':''}で資産が尽きます`;
+  } else { banner.classList.remove('show'); }
+
+  const monthlyInterestStart = principal * (annualRate/100/12);
+  const sustainable = monthlyInterestStart >= monthly;
+
+  document.getElementById('metrics').innerHTML = `
+    <div class="metric"><div class="metric-label">${years}年後の残高</div><div class="metric-value">¥${fmt(finalBalance)}</div></div>
+    <div class="metric"><div class="metric-label">総取り崩し額</div><div class="metric-value">¥${fmt(totalWithdrawn)}</div></div>
+    <div class="metric ${depletedMonth!==null?'warn':''}"><div class="metric-label">資産が尽きるまで</div><div class="metric-value">${depletedMonth!==null?Math.floor(depletedMonth/12)+'年'+(depletedMonth%12>0?(depletedMonth%12)+'ヶ月':''):'尽きない'}</div></div>
+    <div class="metric"><div class="metric-label">月々の運用益（開始時）</div><div class="metric-value">¥${fmt(monthlyInterestStart)}</div><div class="metric-sub">${sustainable?'取崩額以上で持続可能':'取崩額未満で目減り'}</div></div>
+  `;
+
+  const yearlyRows = rows.filter(r => r.month%12===0);
+  const labels   = yearlyRows.map(r => r.month===0 ? '開始' : `${r.month/12}年`);
+  const balances = yearlyRows.map(r => Math.round(r.balance));
+
+  const ctx = document.getElementById('myChart');
+  if (chart) chart.destroy();
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets:[{
+      label:'資産残高', data:balances,
+      borderColor:'#D85A30', backgroundColor:'rgba(216,90,48,0.10)',
+      fill:true, tension:0.25, pointRadius:3, pointBackgroundColor:'#D85A30', borderWidth:2
+    }]},
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins: { legend:{display:false}, tooltip:{callbacks:{label:c=>`残高: ¥${c.parsed.y.toLocaleString('ja-JP')}`}} },
+      scales: {
+        x: { ticks:{maxRotation:45,autoSkip:true,maxTicksLimit:16,font:{size:11}}, grid:{display:false} },
+        y: { min:0, ticks:{callback:v=>'¥'+(v>=1e8?(v/1e8).toFixed(1)+'億':v>=1e4?(v/1e4).toFixed(0)+'万':v.toLocaleString()),font:{size:11}}, grid:{color:'rgba(0,0,0,0.05)'} }
+      }
+    }
+  });
+
+  const thead = document.querySelector('#table thead');
+  const tbody  = document.querySelector('#table tbody');
+  thead.innerHTML = `<tr><th>経過年数</th><th>年間取崩額</th><th>累計取崩額</th><th>年末残高</th></tr>`;
+  let prevWithdrawn = 0;
+  tbody.innerHTML = yearlyRows.map(r => {
+    const yw = r.withdrawn - prevWithdrawn; prevWithdrawn = r.withdrawn;
+    const label = r.month===0 ? '開始' : `${r.month/12}年目`;
+    const cls = r.balance<=0 && r.month>0 ? ' class="depleted-row"' : '';
+    return `<tr${cls}><td>${label}</td><td>¥${fmt(yw)}</td><td>¥${fmt(r.withdrawn)}</td><td>¥${fmt(r.balance)}</td></tr>`;
+  }).join('');
+}
+
+render();
+</script>
+</body>
+</html>
